@@ -4,7 +4,7 @@
     {
       "id": "Mangahub",
       "name": "Mangahub",
-      "author": "HailXD, Netsky, kittycatgit",
+      "author": "HailXD, Netsky",
       "desc": "MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback",
       "website": "https://github.com/HailXD/pb-extensions",
       "contentRating": "MATURE",
