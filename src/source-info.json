@@ -5,7 +5,7 @@
   "desc": "MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback",
   "website": "https://github.com/HailXD/pb-extensions",
   "contentRating": "MATURE",
-  "version": "3.1.46",
+  "version": "3.1.47",
   "icon": "icon.png",
   "tags": [],
   "websiteBaseURL": "https://mangahub.io",

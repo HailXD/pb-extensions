@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.46","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.47","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1870,9 +1870,8 @@ const MH_SESSION_STATE = "search_session";
 const MH_SEARCH_SOURCE = "m01";
 const MH_SEARCH_PAGE_SIZE = 30;
 const MH_SEARCH_DEFAULT_SORT = "POPULAR";
-const MH_SEARCH_LIST_FIELDS = "id,rank,title,slug,status,image,latestChapter,genres,author,isSafe,isLicensed,updatedDate";
-const MH_UPDATE_FIELDS = "id,title,slug,image,latestChapter,isSafe,isLicensed";
-const MH_MANGA_FIELDS = "id,rank,title,alternativeTitle,slug,mainSlug,status,image,latestChapter,genres,author,artist,isWebtoon,isYaoi,isPorn,isSoftPorn,isSafe,isLicensed,description,createdDate,updatedDate,chapters{id,number,title,slug,date}";
+const MH_SEARCH_LIST_FIELDS = "title,slug,image,latestChapter";
+const MH_MANGA_FIELDS = "rank,title,alternativeTitle,status,image,latestChapter,genres,author,artist,isWebtoon,isYaoi,isPorn,isSoftPorn,isLicensed,description,updatedDate,chapters{number}";
 const MH_HOME_SECTIONS = [
   { id: "popular_update", title: "Popular Updates", type: "featured" },
   { id: "latest_update", title: "Latest Updates", type: "singleRowNormal" },
@@ -2039,8 +2038,9 @@ const CHAPTER_PAGES_CACHE_LIMIT = 16;
 const CHAPTER_LANGUAGE = "\u{1F1EC}\u{1F1E7}";
 const REQUESTS_PER_SECOND = 10;
 const CDN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", "a.jpg", "b.jpg", "c.jpg", "d.jpg", ".avif"];
-const CDN_REQUESTS_PER_SECOND = 500;
-const CDN_PAGE_PROBE_WINDOW_SIZE = 8;
+const SLUG_CACHE_LIMIT = 256;
+const CDN_REQUESTS_PER_SECOND = 32;
+const CDN_PAGE_PROBE_WINDOW_SIZE = 4;
 const CDN_PROBE_TIMEOUT_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -2227,14 +2227,14 @@ class Mangahub extends UPSTREAM.Mangahub {
       const session = await this.chapterSession();
       try {
         const result = await this.requestSearchAPI(
-          `{chapter(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)},number:${number}){id,mangaID,number,title,slug,date,pages,s}}`,
+          `{chapter(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)},number:${number}){pages}}`,
           "Chapter pages unavailable",
           session.token
         );
         return parseApiPages(result.data.chapter?.pages, session.keys);
       } catch (error) {
-        this.chapterKeys = null;
         if (attempt > 0 || !/chapter encryption/i.test(String(error?.message ?? error))) throw error;
+        if (this.chapterKeys === session) this.chapterKeys = null;
       }
     }
   }
@@ -2365,18 +2365,21 @@ class Mangahub extends UPSTREAM.Mangahub {
     if (sectionId === "popular_update") {
       if (offset > 0) return [];
       const result = await this.requestSearchAPI(
-        `{latestPopular(x:${MH_SEARCH_SOURCE}){${MH_UPDATE_FIELDS}}}`,
+        `{latestPopular(x:${MH_SEARCH_SOURCE}){${MH_SEARCH_LIST_FIELDS}}}`,
         "Popular updates unavailable"
       );
       rows = result.data.latestPopular;
     } else if (sectionId === "latest_update") {
       const result = await this.requestSearchAPI(
-        `{latest(x:${MH_SEARCH_SOURCE},limit:${MH_SEARCH_PAGE_SIZE},offset:${offset}){${MH_UPDATE_FIELDS},updatedDate,chapters{id,number,title,date}}}`,
+        `{latest(x:${MH_SEARCH_SOURCE},limit:${MH_SEARCH_PAGE_SIZE},offset:${offset}){${MH_SEARCH_LIST_FIELDS},chapters{number}}}`,
         "Latest updates unavailable"
       );
       rows = result.data.latest?.map((row) => {
-        const newest = [...row.chapters ?? []].sort((a, b) => b.number - a.number)[0];
-        return { ...row, latestChapter: newest?.number ?? row.latestChapter };
+        let newest;
+        for (const chapter of row.chapters ?? []) {
+          if (!newest || chapter.number > newest.number) newest = chapter;
+        }
+        return { title: row.title, slug: row.slug, image: row.image, latestChapter: newest?.number ?? row.latestChapter };
       });
     } else {
       const entry = MH_HOME_SECTIONS.find((section) => section.id === sectionId);
@@ -2447,14 +2450,13 @@ class Mangahub extends UPSTREAM.Mangahub {
     return this.shareRequest(JSON.stringify(["chapters", mangaId]), async () => {
       try {
         const result = await this.requestSearchAPI(
-          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
+          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{number,title,date}}}`,
           "Chapters unavailable"
         );
         const manga = result.data.manga;
         if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
         if (manga.mainSlug) {
-          this.mangaSlugs.set(mangaId, manga.mainSlug);
-          await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
+          await this.rememberSlug(mangaId, manga.mainSlug);
         }
         return parseApiChapters(manga.chapters);
       } catch {
@@ -2470,8 +2472,7 @@ class Mangahub extends UPSTREAM.Mangahub {
     );
     const manga = result.data?.manga;
     if (manga?.mainSlug) {
-      this.mangaSlugs.set(mangaId, manga.mainSlug);
-      await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
+      await this.rememberSlug(mangaId, manga.mainSlug);
     }
     const chapters = manga?.chapters;
     if (!Array.isArray(chapters) || !chapters.length) throw new Error(`Couldn't find any chapters for mangaId: ${mangaId}!`);
@@ -2484,9 +2485,20 @@ class Mangahub extends UPSTREAM.Mangahub {
     }));
   }
 
+  async rememberSlug(mangaId, slug, persist = true) {
+    const previous = this.mangaSlugs.get(mangaId);
+    this.mangaSlugs.delete(mangaId);
+    this.mangaSlugs.set(mangaId, slug);
+    if (this.mangaSlugs.size > SLUG_CACHE_LIMIT) this.mangaSlugs.delete(this.mangaSlugs.keys().next().value);
+    if (persist && previous !== slug) await this.stateManager.store(`slug_${mangaId}`, slug);
+  }
+
   async getMainSlug(mangaId) {
     const cached = this.mangaSlugs.get(mangaId) || await this.stateManager.retrieve(`slug_${mangaId}`);
-    if (typeof cached === "string" && cached) return cached;
+    if (typeof cached === "string" && cached) {
+      await this.rememberSlug(mangaId, cached, false);
+      return cached;
+    }
     try {
       const result = await this.requestAPI(
         `query { manga(x: m01, slug: ${JSON.stringify(mangaId)}) { mainSlug } }`,
@@ -2494,8 +2506,7 @@ class Mangahub extends UPSTREAM.Mangahub {
       );
       const mainSlug = result.data?.manga?.mainSlug;
       if (typeof mainSlug === "string" && mainSlug) {
-        this.mangaSlugs.set(mangaId, mainSlug);
-        await this.stateManager.store(`slug_${mangaId}`, mainSlug);
+        await this.rememberSlug(mangaId, mainSlug);
         return mainSlug;
       }
     } catch {}
@@ -2539,13 +2550,13 @@ class Mangahub extends UPSTREAM.Mangahub {
         url: `${MH_CDN_DOMAIN}/${slug}/${number}/${page}${ext}`,
         method: "HEAD"
       }), 1);
-      this.lastCheckStatus += ` ${ext}:${response.status}`;
+      if (page <= 1) this.lastCheckStatus += ` ${ext}:${response.status}`;
       if (response.status === 404 || response.status === 410) return false;
       const contentType = Object.entries(response.headers ?? {}).find(([name]) => name.toLowerCase() === "content-type")?.[1];
       if ((response.status === 200 || response.status === 206) && (!contentType || /^image\//i.test(String(contentType)))) return true;
       return null;
     } catch (err) {
-      this.lastCheckError += ` ${ext}:${err?.message || err}`;
+      if (page <= 1) this.lastCheckError += ` ${ext}:${err?.message || err}`;
       return null;
     }
   }
@@ -2573,13 +2584,20 @@ class Mangahub extends UPSTREAM.Mangahub {
   async resolveExt(slug, number, page, detectedExtensions, probe = null) {
     const candidates = probe?.extensions ?? (detectedExtensions.length ? detectedExtensions.slice() : CDN_EXTENSIONS.slice());
     const result = await (probe?.check ?? this.scanExtensions(slug, number, page, candidates));
-    const fallback = result.ext ? null : await this.scanExtensions(slug, number, page, CDN_EXTENSIONS.filter((candidate) => !candidates.includes(candidate)));
-    const ext = result.ext || fallback?.ext;
+    const known = result.ext ? [] : detectedExtensions.filter((candidate) => !candidates.includes(candidate));
+    const retry = known.length ? await this.scanExtensions(slug, number, page, known) : null;
+    const fallback = result.ext || retry?.ext ? null : await this.scanExtensions(slug, number, page,
+      CDN_EXTENSIONS.filter((candidate) => !candidates.includes(candidate) && !known.includes(candidate)));
+    const ext = result.ext || retry?.ext || fallback?.ext;
     if (ext) {
-      if (!detectedExtensions.includes(ext)) detectedExtensions.push(ext);
+      if (detectedExtensions[0] !== ext) {
+        const index = detectedExtensions.indexOf(ext);
+        if (index >= 0) detectedExtensions.splice(index, 1);
+        detectedExtensions.unshift(ext);
+      }
       return ext;
     }
-    if (result.inconclusive || fallback?.inconclusive) throw new Error("MangaHub image probes timed out or were blocked. Reload this chapter.");
+    if (result.inconclusive || retry?.inconclusive || fallback?.inconclusive) throw new Error("MangaHub image probes timed out or were blocked. Reload this chapter.");
     return null;
   }
 
@@ -2600,7 +2618,7 @@ class Mangahub extends UPSTREAM.Mangahub {
     const pending = new Map();
     const queueNextPage = () => {
       const page = nextPage++;
-      const extensions = detectedExtensions.slice();
+      const extensions = detectedExtensions.slice(0, 1);
       pending.set(page, { extensions, check: this.scanExtensions(slug, number, page, extensions) });
     };
     for (let offset = 0; offset < CDN_PAGE_PROBE_WINDOW_SIZE; offset++) queueNextPage();
