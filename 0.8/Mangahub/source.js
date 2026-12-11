@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback\nping @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.50","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.51","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
