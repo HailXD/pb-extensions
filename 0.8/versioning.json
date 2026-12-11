@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-11-10T10:34:18.000Z",
+  "buildTime": "2026-12-11T11:22:13.246Z",
   "sources": [
     {
       "id": "Mangahub",
@@ -8,7 +8,7 @@
       "desc": "MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback",
       "website": "https://github.com/HailXD/pb-extensions",
       "contentRating": "MATURE",
-      "version": "3.1.46",
+      "version": "3.1.48",
       "icon": "icon.png",
       "tags": [],
       "websiteBaseURL": "https://mangahub.io",

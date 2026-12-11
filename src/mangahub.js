@@ -7,6 +7,7 @@ const UPSTREAM = ROOT.Sources;
 const MH_DOMAIN = "https://mangahub.io";
 const MH_API_DOMAIN = `${MH_DOMAIN}/graphql`;
 const MH_CHAPTER_CRYPTO_URL = `${MH_DOMAIN}/api/chapter-crypto`;
+const MH_ENCRYPTED_PAGES_PREFIX = "enc:v1:";
 const MH_CHAPTER_KEY_TTL_MS = 300_000;
 const MH_CHAPTER_KEY_REFRESH_MS = 30_000;
 const MH_LEGACY_API_DOMAIN = "https://api.mghcdn.com/graphql";
@@ -186,7 +187,7 @@ const CHAPTER_PAGES_CACHE_TTL_MS = 60_000;
 const CHAPTER_PAGES_CACHE_LIMIT = 16;
 const CHAPTER_LANGUAGE = "\u{1F1EC}\u{1F1E7}";
 const REQUESTS_PER_SECOND = 10;
-const CDN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", "a.jpg", "b.jpg", "c.jpg", "d.jpg", ".avif"];
+const CDN_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", "a.jpg", "b.jpg", "c.jpg", "d.jpg", ".avif", ".gif"];
 const CDN_REQUESTS_PER_SECOND = 500;
 const CDN_PAGE_PROBE_WINDOW_SIZE = 8;
 const CDN_PROBE_TIMEOUT_MS = 5_000;
@@ -342,8 +343,7 @@ class Mangahub extends UPSTREAM.Mangahub {
     return parseResponse(response, label);
   }
 
-  async chapterSession() {
-    const token = await this.accessToken();
+  async chapterSession(token) {
     if (this.chapterKeys?.token === token && this.chapterKeys.expiresAt > Date.now() + MH_CHAPTER_KEY_REFRESH_MS) {
       return this.chapterKeys;
     }
@@ -372,14 +372,19 @@ class Mangahub extends UPSTREAM.Mangahub {
 
   async apiChapterPages(mangaId, number) {
     for (let attempt = 0; ; attempt++) {
-      const session = await this.chapterSession();
+      const token = await this.accessToken();
+      const session = attempt > 0 ? await this.chapterSession(token) : null;
       try {
         const result = await this.requestSearchAPI(
           `{chapter(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)},number:${number}){id,mangaID,number,title,slug,date,pages,s}}`,
           "Chapter pages unavailable",
-          session.token
+          token
         );
-        return parseApiPages(result.data.chapter?.pages, session.keys);
+        const payload = result.data.chapter?.pages;
+        const keys = typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX)
+          ? (session ?? await this.chapterSession(token)).keys
+          : undefined;
+        return parseApiPages(payload, keys);
       } catch (error) {
         this.chapterKeys = null;
         if (attempt > 0 || !/chapter encryption/i.test(String(error?.message ?? error))) throw error;

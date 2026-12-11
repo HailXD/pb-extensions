@@ -75,7 +75,7 @@ function parseApiChapters(rows) {
 }
 
 function parseApiPages(payload, keys) {
-  const raw = typeof payload === "string" && payload.startsWith("enc:v1:") ? decryptEncV1(payload, keys) : payload;
+  const raw = typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX) ? decryptEncV1(payload, keys) : payload;
   const pages = parseJson(raw);
   if (!pages || !Array.isArray(pages.i) || !pages.i.length ||
       pages.i.some((name) => typeof name !== "string" || !name.length)) {
