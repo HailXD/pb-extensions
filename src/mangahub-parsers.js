@@ -84,3 +84,12 @@ function parseApiPages(payload, keys) {
   const prefix = typeof pages.p === "string" ? pages.p : "";
   return pages.i.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
 }
+
+function parseReaderPages(html) {
+  if (typeof html !== "string") return [];
+  const pages = [];
+  for (const [, , src] of html.matchAll(/<img\b[^>]*?\ssrc\s*=\s*(["'])([^"']+)\1/gi)) {
+    if (src.startsWith(`${MH_CDN_DOMAIN}/`)) pages.push(src.replace(/&amp;/gi, "&"));
+  }
+  return pages;
+}

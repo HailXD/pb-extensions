@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback\nping @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.49","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"MangaHub for Paperback 0.8 with Kitty API loading and direct CDN fallback\nping @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.50","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1848,6 +1848,15 @@ function parseApiPages(payload, keys) {
   }
   const prefix = typeof pages.p === "string" ? pages.p : "";
   return pages.i.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
+}
+
+function parseReaderPages(html) {
+  if (typeof html !== "string") return [];
+  const pages = [];
+  for (const [, , src] of html.matchAll(/<img\b[^>]*?\ssrc\s*=\s*(["'])([^"']+)\1/gi)) {
+    if (src.startsWith(`${MH_CDN_DOMAIN}/`)) pages.push(src.replace(/&amp;/gi, "&"));
+  }
+  return pages;
 }
 
 /* SPDX-License-Identifier: GPL-3.0-or-later */
@@ -2507,6 +2516,31 @@ class Mangahub extends UPSTREAM.Mangahub {
     return decodeURIComponent(mangaId);
   }
 
+  async readerChapterPages(mangaId, number) {
+    const slug = encodeURIComponent(mangaId);
+    const response = await this.requestManager.schedule(App.createRequest({
+      url: `${MH_DOMAIN}/chapter/${slug}/chapter-${number}`,
+      method: "GET",
+      headers: { Accept: "text/html" }
+    }), 1);
+    if (response.status >= 400) throw new Error(`HTTP ${response.status}`);
+    const pages = parseReaderPages(response.data);
+    if (!pages.length) throw new Error("No chapter images in the reader");
+    return pages;
+  }
+
+  async fallbackChapterPages(mangaId, number) {
+    try {
+      return await this.readerChapterPages(mangaId, number);
+    } catch (readerError) {
+      try {
+        return await this.probeChapterPages(await this.getMainSlug(mangaId), number);
+      } catch (cdnError) {
+        throw new Error(`MangaHub reader: ${readerError?.message ?? readerError}; CDN fallback: ${cdnError?.message ?? cdnError}`);
+      }
+    }
+  }
+
   async getChapterDetails(mangaId, chapterId) {
     const number = Number(chapterId);
     if (!Number.isFinite(number)) throw new Error("Invalid MangaHub chapter number");
@@ -2524,9 +2558,9 @@ class Mangahub extends UPSTREAM.Mangahub {
         pages = await this.apiChapterPages(mangaId, number);
       } catch (apiError) {
         try {
-          pages = await this.probeChapterPages(await this.getMainSlug(mangaId), number);
+          pages = await this.fallbackChapterPages(mangaId, number);
         } catch (fallbackError) {
-          throw new Error(`MangaHub API: ${apiError?.message ?? apiError}; CDN fallback: ${fallbackError?.message ?? fallbackError}`);
+          throw new Error(`MangaHub API: ${apiError?.message ?? apiError}; ${fallbackError?.message ?? fallbackError}`);
         }
       }
       this.chapterPagesCache.set(cacheKey, { pages, expiresAt: Date.now() + CHAPTER_PAGES_CACHE_TTL_MS });
