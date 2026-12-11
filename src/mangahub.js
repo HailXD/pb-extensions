@@ -655,6 +655,31 @@ class Mangahub extends UPSTREAM.Mangahub {
     return decodeURIComponent(mangaId);
   }
 
+  async readerChapterPages(mangaId, number) {
+    const slug = encodeURIComponent(mangaId);
+    const response = await this.requestManager.schedule(App.createRequest({
+      url: `${MH_DOMAIN}/chapter/${slug}/chapter-${number}`,
+      method: "GET",
+      headers: { Accept: "text/html" }
+    }), 1);
+    if (response.status >= 400) throw new Error(`HTTP ${response.status}`);
+    const pages = parseReaderPages(response.data);
+    if (!pages.length) throw new Error("No chapter images in the reader");
+    return pages;
+  }
+
+  async fallbackChapterPages(mangaId, number) {
+    try {
+      return await this.readerChapterPages(mangaId, number);
+    } catch (readerError) {
+      try {
+        return await this.probeChapterPages(await this.getMainSlug(mangaId), number);
+      } catch (cdnError) {
+        throw new Error(`MangaHub reader: ${readerError?.message ?? readerError}; CDN fallback: ${cdnError?.message ?? cdnError}`);
+      }
+    }
+  }
+
   async getChapterDetails(mangaId, chapterId) {
     const number = Number(chapterId);
     if (!Number.isFinite(number)) throw new Error("Invalid MangaHub chapter number");
@@ -672,9 +697,9 @@ class Mangahub extends UPSTREAM.Mangahub {
         pages = await this.apiChapterPages(mangaId, number);
       } catch (apiError) {
         try {
-          pages = await this.probeChapterPages(await this.getMainSlug(mangaId), number);
+          pages = await this.fallbackChapterPages(mangaId, number);
         } catch (fallbackError) {
-          throw new Error(`MangaHub API: ${apiError?.message ?? apiError}; CDN fallback: ${fallbackError?.message ?? fallbackError}`);
+          throw new Error(`MangaHub API: ${apiError?.message ?? apiError}; ${fallbackError?.message ?? fallbackError}`);
         }
       }
       this.chapterPagesCache.set(cacheKey, { pages, expiresAt: Date.now() + CHAPTER_PAGES_CACHE_TTL_MS });
