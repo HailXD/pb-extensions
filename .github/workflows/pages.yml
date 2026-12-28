@@ -6,6 +6,7 @@ on:
     paths:
       - '0.8/**'
       - '0.9/**'
+      - '0.9-compat/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -30,11 +31,13 @@ jobs:
       - name: Stage repository
         run: |
           mkdir -p site
-          cp -R 0.8 0.9 LICENSE site/
+          cp -R 0.8 0.9 0.9-compat LICENSE site/
           touch site/.nojekyll
-          cd site/0.9
-          sed -n 's/.*base64,\([^"]*\)".*/\1/p' MangaHub/static/icon.svg | base64 --decode > MangaHub/static/icon.png
-          sed -i 's/"icon\.svg"/"icon.png"/g' MangaHub/info.json versioning.json
+          cd site
+          for extension in 0.9/MangaHub 0.9-compat/Mangahub; do
+            sed -n 's/.*base64,\([^"]*\)".*/\1/p' "$extension/static/icon.svg" | base64 --decode > "$extension/static/icon.png"
+            sed -i 's/"icon\.svg"/"icon.png"/g' "$extension/info.json" "$(dirname "$extension")/versioning.json"
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
