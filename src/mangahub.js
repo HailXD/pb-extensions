@@ -598,43 +598,18 @@ class Mangahub extends UPSTREAM.Mangahub {
 
   getChapters(mangaId) {
     return this.shareRequest(JSON.stringify(["chapters", mangaId]), async () => {
-      try {
-        const result = await this.requestSearchAPI(
-          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
-          "Chapters unavailable"
-        );
-        const manga = result.data.manga;
-        if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
-        if (manga.mainSlug) {
-          this.mangaSlugs.set(mangaId, manga.mainSlug);
-          await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
-        }
-        return parseApiChapters(manga.chapters);
-      } catch {
-        return this.getFallbackChapters(mangaId);
+      const result = await this.requestSearchAPI(
+        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
+        "Chapters unavailable"
+      );
+      const manga = result.data.manga;
+      if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
+      if (manga.mainSlug) {
+        this.mangaSlugs.set(mangaId, manga.mainSlug);
+        await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
       }
+      return parseApiChapters(manga.chapters);
     });
-  }
-
-  async getFallbackChapters(mangaId) {
-    const result = await this.requestAPI(
-      `query { manga(x: m01, slug: ${JSON.stringify(mangaId)}) { mainSlug chapters { number title date } } }`,
-      "Chapters unavailable"
-    );
-    const manga = result.data?.manga;
-    if (manga?.mainSlug) {
-      this.mangaSlugs.set(mangaId, manga.mainSlug);
-      await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
-    }
-    const chapters = manga?.chapters;
-    if (!Array.isArray(chapters) || !chapters.length) throw new Error(`Couldn't find any chapters for mangaId: ${mangaId}!`);
-    return chapters.map((chapter) => App.createChapter({
-      id: String(chapter.number),
-      name: chapter.title || `Chapter ${chapter.number}`,
-      langCode: CHAPTER_LANGUAGE,
-      chapNum: chapter.number,
-      time: new Date(chapter.date)
-    }));
   }
 
   async getMainSlug(mangaId) {

@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.51","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.52","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -2459,43 +2459,18 @@ class Mangahub extends UPSTREAM.Mangahub {
 
   getChapters(mangaId) {
     return this.shareRequest(JSON.stringify(["chapters", mangaId]), async () => {
-      try {
-        const result = await this.requestSearchAPI(
-          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
-          "Chapters unavailable"
-        );
-        const manga = result.data.manga;
-        if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
-        if (manga.mainSlug) {
-          this.mangaSlugs.set(mangaId, manga.mainSlug);
-          await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
-        }
-        return parseApiChapters(manga.chapters);
-      } catch {
-        return this.getFallbackChapters(mangaId);
+      const result = await this.requestSearchAPI(
+        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
+        "Chapters unavailable"
+      );
+      const manga = result.data.manga;
+      if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
+      if (manga.mainSlug) {
+        this.mangaSlugs.set(mangaId, manga.mainSlug);
+        await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
       }
+      return parseApiChapters(manga.chapters);
     });
-  }
-
-  async getFallbackChapters(mangaId) {
-    const result = await this.requestAPI(
-      `query { manga(x: m01, slug: ${JSON.stringify(mangaId)}) { mainSlug chapters { number title date } } }`,
-      "Chapters unavailable"
-    );
-    const manga = result.data?.manga;
-    if (manga?.mainSlug) {
-      this.mangaSlugs.set(mangaId, manga.mainSlug);
-      await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
-    }
-    const chapters = manga?.chapters;
-    if (!Array.isArray(chapters) || !chapters.length) throw new Error(`Couldn't find any chapters for mangaId: ${mangaId}!`);
-    return chapters.map((chapter) => App.createChapter({
-      id: String(chapter.number),
-      name: chapter.title || `Chapter ${chapter.number}`,
-      langCode: CHAPTER_LANGUAGE,
-      chapNum: chapter.number,
-      time: new Date(chapter.date)
-    }));
   }
 
   async getMainSlug(mangaId) {
