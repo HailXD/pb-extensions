@@ -187,6 +187,8 @@ const MH_GENRES = [
 
 const SEARCH_TAGS_STATE = "search_tags";
 const SEARCH_TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const REFRESHED_TITLE_TTL_MS = 60_000;
+const REFRESHED_TITLE_LIMIT = 64;
 const CHAPTER_PAGES_CACHE_TTL_MS = 60_000;
 const CHAPTER_PAGES_CACHE_LIMIT = 16;
 const CHAPTER_LANGUAGE = "\u{1F1EC}\u{1F1E7}";
@@ -233,6 +235,7 @@ class Mangahub {
       typeof Application.arrayBufferToUTF8String === "function" && typeof Application.getDefaultUserAgent === "function";
     this.pendingRequests = new Map();
     this.chapterPagesCache = new Map();
+    this.refreshedTitles = new Map();
     this.mangaSlugs = new Map();
     this.searchSession = {};
     this.searchSessionLoaded = false;
@@ -625,36 +628,52 @@ class Mangahub {
     }
   }
 
-  getMangaDetails(mangaId) {
+  fetchManga(mangaId) {
     return this.shareRequest(JSON.stringify(["manga", mangaId]), async () => {
-      try {
-        const result = await this.requestSearchAPI(
-          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){${MH_MANGA_FIELDS}}}`,
-          "Manga details unavailable"
-        );
-        if (!result.data.manga) throw new Error(`No title found for ${mangaId}`);
-        return parseApiManga(result.data.manga, mangaId);
-      } catch {
-        return LEGACY.getMangaDetails.call(this, mangaId);
-      }
+      const result = await this.requestSearchAPI(
+        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){${MH_MANGA_FIELDS}}}`,
+        "Manga details unavailable"
+      );
+      if (!result.data.manga) throw new Error(`No title found for ${mangaId}`);
+      return result.data.manga;
     });
+  }
+
+  async getMangaDetails(mangaId) {
+    const cached = this.refreshedTitles.get(mangaId);
+    this.refreshedTitles.delete(mangaId);
+    try {
+      const manga = cached && cached.expiresAt > Date.now() ? cached.manga : await this.fetchManga(mangaId);
+      return parseApiManga(manga, mangaId);
+    } catch {
+      return LEGACY.getMangaDetails.call(this, mangaId);
+    }
   }
 
   getChapters(mangaId) {
     return this.shareRequest(JSON.stringify(["chapters", mangaId]), async () => {
-      const result = await this.requestSearchAPI(
-        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
-        "Chapters unavailable"
-      );
-      const manga = result.data.manga;
+      this.refreshedTitles.delete(mangaId);
+      const manga = await this.fetchManga(mangaId);
       if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
+      let sourceManga;
+      if (typeof manga.image === "string" && manga.image.trim()) {
+        const { chapters, ...details } = manga;
+        if (this.nativeRequests) sourceManga = chapterSourceManga(details, mangaId);
+        this.refreshedTitles.set(mangaId, {
+          manga: { ...details, chapterCount: chapters.length },
+          expiresAt: Date.now() + REFRESHED_TITLE_TTL_MS
+        });
+        if (this.refreshedTitles.size > REFRESHED_TITLE_LIMIT) {
+          this.refreshedTitles.delete(this.refreshedTitles.keys().next().value);
+        }
+      }
       if (manga.mainSlug) {
         this.mangaSlugs.set(mangaId, manga.mainSlug);
         try {
           await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
         } catch {}
       }
-      return parseApiChapters(manga.chapters);
+      return parseApiChapters(manga.chapters, sourceManga);
     });
   }
 

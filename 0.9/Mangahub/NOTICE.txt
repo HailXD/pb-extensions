@@ -1,9 +1,10 @@
-MangaHub 7.0.1 packaged by HailXD
+Mangahub 7.0.3 compatibility build packaged by HailXD
 Original extension: MangaHub 7.0.0
 Copyright © 2026 kittycatgit
 SPDX-License-Identifier: GPL-3.0-or-later
 License: ../../LICENSE
-Packaged for this repository on 2026-12-28 with a standalone manifest and an SVG wrapper for the original icon. The extension JavaScript is unchanged.
+Packaged for this repository on 2026-12-28 with a standalone manifest and an SVG wrapper for the original icon. HailXD changed the extension ID and JavaScript export from MangaHub to Mangahub for compatibility with 0.8 library entries. To reproduce this change, rename src/MangaHub to src/Mangahub and the exported constant in main.ts to Mangahub before bundling.
+On 2026-12-28 HailXD updated getChapters to return fresh cover and audience data with each chapter list. The modified method is included in readable form in index.js. Its bundled helpers q, le, Z and Q correspond to gqlString, parseChapters, coverUrl and contentRatingOf in the original source.
 Source: https://github.com/kittycatgit/kitty-extensions-0.9/tree/24b0cd7a5900508cb0b8f8acff0cc577e9c6472e/src/MangaHub
 Source archive: https://github.com/kittycatgit/kitty-extensions-0.9/archive/24b0cd7a5900508cb0b8f8acff0cc577e9c6472e.zip
 

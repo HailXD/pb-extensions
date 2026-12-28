@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"ADULT","version":"3.1.55","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"ADULT","version":"3.1.56","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1799,17 +1799,23 @@ function genreId(name) {
   return known?.id || name.toLowerCase().replace(/[^a-z0-9._\-@()[\]%?#+=/&:]+/g, "-").replace(/-{2,}/g, "-").replace(/^-|-$/g, "") || "unknown";
 }
 
-function parseApiManga(manga, mangaId) {
-  const tags = (manga.genres ?? "").split(",").map((genre) => genre.trim()).filter(Boolean)
-    .map((genre) => App.createTag({ id: genreId(genre), label: genre }));
+function mangaTitles(manga, mangaId) {
   const titles = [manga.title?.trim() || mangaId];
   for (const part of (manga.alternativeTitle ?? "").split(";")) {
     const title = part.trim();
     if (title && !titles.includes(title)) titles.push(title);
   }
+  return titles;
+}
+
+function parseApiManga(manga, mangaId) {
+  const tags = (manga.genres ?? "").split(",").map((genre) => genre.trim()).filter(Boolean)
+    .map((genre) => App.createTag({ id: genreId(genre), label: genre }));
+  const titles = mangaTitles(manga, mangaId);
   const additionalInfo = {};
   if (typeof manga.latestChapter === "number") additionalInfo["Latest Chapter"] = String(manga.latestChapter);
-  if (Array.isArray(manga.chapters)) additionalInfo.Chapters = String(manga.chapters.length);
+  const chapterCount = manga.chapterCount ?? manga.chapters?.length;
+  if (typeof chapterCount === "number") additionalInfo.Chapters = String(chapterCount);
   if (typeof manga.rank === "number") additionalInfo.Rank = `#${manga.rank}`;
   if (manga.isWebtoon) additionalInfo.Format = "Webtoon";
   if (manga.isLicensed) additionalInfo.Licensed = "Yes";
@@ -1836,13 +1842,29 @@ function parseApiManga(manga, mangaId) {
   });
 }
 
-function parseApiChapters(rows) {
+function chapterSourceManga(manga, mangaId) {
+  const [primaryTitle, ...secondaryTitles] = mangaTitles(manga, mangaId);
+  const { thumbnailUrl, contentRating } = coverFields(manga, true);
+  return {
+    mangaId,
+    mangaInfo: {
+      primaryTitle,
+      secondaryTitles,
+      synopsis: (manga.description ?? "").trim(),
+      thumbnailUrl,
+      contentRating
+    }
+  };
+}
+
+function parseApiChapters(rows, sourceManga) {
   const sorted = [...rows].sort((a, b) => b.number - a.number);
   return sorted.map((row, index) => {
     const published = row.date ? new Date(row.date) : undefined;
     const title = row.title?.trim();
     return App.createChapter({
       id: String(row.number),
+      ...(sourceManga ? { sourceManga } : {}),
       chapNum: row.number,
       langCode: CHAPTER_LANGUAGE,
       sortingIndex: sorted.length - index,
@@ -2059,6 +2081,8 @@ const MH_GENRES = [
 
 const SEARCH_TAGS_STATE = "search_tags";
 const SEARCH_TAGS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const REFRESHED_TITLE_TTL_MS = 60_000;
+const REFRESHED_TITLE_LIMIT = 64;
 const CHAPTER_PAGES_CACHE_TTL_MS = 60_000;
 const CHAPTER_PAGES_CACHE_LIMIT = 16;
 const CHAPTER_LANGUAGE = "\u{1F1EC}\u{1F1E7}";
@@ -2105,6 +2129,7 @@ class Mangahub {
       typeof Application.arrayBufferToUTF8String === "function" && typeof Application.getDefaultUserAgent === "function";
     this.pendingRequests = new Map();
     this.chapterPagesCache = new Map();
+    this.refreshedTitles = new Map();
     this.mangaSlugs = new Map();
     this.searchSession = {};
     this.searchSessionLoaded = false;
@@ -2497,36 +2522,52 @@ class Mangahub {
     }
   }
 
-  getMangaDetails(mangaId) {
+  fetchManga(mangaId) {
     return this.shareRequest(JSON.stringify(["manga", mangaId]), async () => {
-      try {
-        const result = await this.requestSearchAPI(
-          `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){${MH_MANGA_FIELDS}}}`,
-          "Manga details unavailable"
-        );
-        if (!result.data.manga) throw new Error(`No title found for ${mangaId}`);
-        return parseApiManga(result.data.manga, mangaId);
-      } catch {
-        return LEGACY.getMangaDetails.call(this, mangaId);
-      }
+      const result = await this.requestSearchAPI(
+        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){${MH_MANGA_FIELDS}}}`,
+        "Manga details unavailable"
+      );
+      if (!result.data.manga) throw new Error(`No title found for ${mangaId}`);
+      return result.data.manga;
     });
+  }
+
+  async getMangaDetails(mangaId) {
+    const cached = this.refreshedTitles.get(mangaId);
+    this.refreshedTitles.delete(mangaId);
+    try {
+      const manga = cached && cached.expiresAt > Date.now() ? cached.manga : await this.fetchManga(mangaId);
+      return parseApiManga(manga, mangaId);
+    } catch {
+      return LEGACY.getMangaDetails.call(this, mangaId);
+    }
   }
 
   getChapters(mangaId) {
     return this.shareRequest(JSON.stringify(["chapters", mangaId]), async () => {
-      const result = await this.requestSearchAPI(
-        `{manga(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)}){mainSlug,chapters{id,number,title,slug,date}}}`,
-        "Chapters unavailable"
-      );
-      const manga = result.data.manga;
+      this.refreshedTitles.delete(mangaId);
+      const manga = await this.fetchManga(mangaId);
       if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
+      let sourceManga;
+      if (typeof manga.image === "string" && manga.image.trim()) {
+        const { chapters, ...details } = manga;
+        if (this.nativeRequests) sourceManga = chapterSourceManga(details, mangaId);
+        this.refreshedTitles.set(mangaId, {
+          manga: { ...details, chapterCount: chapters.length },
+          expiresAt: Date.now() + REFRESHED_TITLE_TTL_MS
+        });
+        if (this.refreshedTitles.size > REFRESHED_TITLE_LIMIT) {
+          this.refreshedTitles.delete(this.refreshedTitles.keys().next().value);
+        }
+      }
       if (manga.mainSlug) {
         this.mangaSlugs.set(mangaId, manga.mainSlug);
         try {
           await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
         } catch {}
       }
-      return parseApiChapters(manga.chapters);
+      return parseApiChapters(manga.chapters, sourceManga);
     });
   }
 

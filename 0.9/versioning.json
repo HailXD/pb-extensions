@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-28T00:58:56.091Z",
+  "buildTime": "2026-12-28T01:29:54.501Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.92",
     "types": "1.0.0-alpha.92"
@@ -10,9 +10,9 @@
   },
   "sources": [
     {
-      "name": "MangaHub",
-      "description": "Extension that pulls content from mangahub.io.",
-      "version": "7.0.1",
+      "name": "Mangahub",
+      "description": "Paperback 0.9 with the original 0.8 Mangahub ID for existing libraries",
+      "version": "7.0.3",
       "icon": "icon.svg",
       "language": "en",
       "contentRating": "ADULT",
@@ -30,7 +30,7 @@
         4,
         16
       ],
-      "id": "MangaHub"
+      "id": "Mangahub"
     }
   ]
 }

@@ -34,17 +34,23 @@ function genreId(name) {
   return known?.id || name.toLowerCase().replace(/[^a-z0-9._\-@()[\]%?#+=/&:]+/g, "-").replace(/-{2,}/g, "-").replace(/^-|-$/g, "") || "unknown";
 }
 
-function parseApiManga(manga, mangaId) {
-  const tags = (manga.genres ?? "").split(",").map((genre) => genre.trim()).filter(Boolean)
-    .map((genre) => App.createTag({ id: genreId(genre), label: genre }));
+function mangaTitles(manga, mangaId) {
   const titles = [manga.title?.trim() || mangaId];
   for (const part of (manga.alternativeTitle ?? "").split(";")) {
     const title = part.trim();
     if (title && !titles.includes(title)) titles.push(title);
   }
+  return titles;
+}
+
+function parseApiManga(manga, mangaId) {
+  const tags = (manga.genres ?? "").split(",").map((genre) => genre.trim()).filter(Boolean)
+    .map((genre) => App.createTag({ id: genreId(genre), label: genre }));
+  const titles = mangaTitles(manga, mangaId);
   const additionalInfo = {};
   if (typeof manga.latestChapter === "number") additionalInfo["Latest Chapter"] = String(manga.latestChapter);
-  if (Array.isArray(manga.chapters)) additionalInfo.Chapters = String(manga.chapters.length);
+  const chapterCount = manga.chapterCount ?? manga.chapters?.length;
+  if (typeof chapterCount === "number") additionalInfo.Chapters = String(chapterCount);
   if (typeof manga.rank === "number") additionalInfo.Rank = `#${manga.rank}`;
   if (manga.isWebtoon) additionalInfo.Format = "Webtoon";
   if (manga.isLicensed) additionalInfo.Licensed = "Yes";
@@ -71,13 +77,29 @@ function parseApiManga(manga, mangaId) {
   });
 }
 
-function parseApiChapters(rows) {
+function chapterSourceManga(manga, mangaId) {
+  const [primaryTitle, ...secondaryTitles] = mangaTitles(manga, mangaId);
+  const { thumbnailUrl, contentRating } = coverFields(manga, true);
+  return {
+    mangaId,
+    mangaInfo: {
+      primaryTitle,
+      secondaryTitles,
+      synopsis: (manga.description ?? "").trim(),
+      thumbnailUrl,
+      contentRating
+    }
+  };
+}
+
+function parseApiChapters(rows, sourceManga) {
   const sorted = [...rows].sort((a, b) => b.number - a.number);
   return sorted.map((row, index) => {
     const published = row.date ? new Date(row.date) : undefined;
     const title = row.title?.trim();
     return App.createChapter({
       id: String(row.number),
+      ...(sourceManga ? { sourceManga } : {}),
       chapNum: row.number,
       langCode: CHAPTER_LANGUAGE,
       sortingIndex: sorted.length - index,
