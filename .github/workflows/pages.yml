@@ -1,10 +1,11 @@
-name: Publish Paperback 0.8 repository
+name: Publish Paperback repositories
 
 on:
   push:
     branches: [main]
     paths:
       - '0.8/**'
+      - '0.9/**'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -29,8 +30,11 @@ jobs:
       - name: Stage repository
         run: |
           mkdir -p site
-          cp -R 0.8 site/
+          cp -R 0.8 0.9 LICENSE site/
           touch site/.nojekyll
+          cd site/0.9
+          sed -n 's/.*base64,\([^"]*\)".*/\1/p' MangaHub/static/icon.svg | base64 --decode > MangaHub/static/icon.png
+          sed -i 's/"icon\.svg"/"icon.png"/g' MangaHub/info.json versioning.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

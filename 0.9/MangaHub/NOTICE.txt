@@ -1,0 +1,32 @@
+MangaHub 7.0.0
+Copyright © 2026 kittycatgit
+SPDX-License-Identifier: GPL-3.0-or-later
+License: ../../LICENSE
+Packaged for this repository on 2026-12-28 with a standalone manifest and an SVG wrapper for the original icon. The extension JavaScript is unchanged.
+Source: https://github.com/kittycatgit/kitty-extensions-0.9/tree/24b0cd7a5900508cb0b8f8acff0cc577e9c6472e/src/MangaHub
+Source archive: https://github.com/kittycatgit/kitty-extensions-0.9/archive/24b0cd7a5900508cb0b8f8acff0cc577e9c6472e.zip
+
+@paperback/types 1.0.0-alpha.92 — Faizan Durrani (MIT)
+aes-js 3.1.2 — Copyright 2015-2018 Richard Moore (MIT)
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Richard Moore
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
