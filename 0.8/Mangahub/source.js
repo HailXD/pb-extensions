@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.53","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.54","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1768,15 +1768,28 @@ function decryptEncV1(payload, keys) {
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub */
 
 function coverUrl(image) {
-  const path = (image ?? "").trim();
-  return path ? (/^https?:\/\//i.test(path) ? path : `${MH_COVER_CDN}/${path.replace(/^\/+/, "")}`) : `${MH_COVER_CDN}/no-cover.jpg`;
+  const path = typeof image === "string" ? image.trim() : "";
+  if (!path) return `${MH_COVER_PREFIX}no-cover.jpg`;
+  const cdnPath = path.replace(/^(?:https?:)?\/\/thumb\.mghcdn\.com\//i, MH_COVER_PREFIX);
+  return /^https?:\/\//i.test(cdnPath) ? cdnPath : MH_COVER_PREFIX + cdnPath.replace(/^\/+/, "");
+}
+
+function coverFields(manga, details = false) {
+  const image = coverUrl(manga.image);
+  const fields = { image };
+  if (details && manga.image) fields.covers = [image];
+  if (typeof Application !== "undefined") {
+    fields[details ? "thumbnailUrl" : "imageUrl"] = image;
+    fields.contentRating = manga.isPorn || manga.isSoftPorn ? "ADULT" : manga.isSafe ? "SAFE" : "MATURE";
+  }
+  return fields;
 }
 
 function listItem(row) {
   return App.createPartialSourceManga({
     mangaId: row.slug,
     title: row.title?.trim() || row.slug,
-    image: coverUrl(row.image),
+    ...coverFields(row),
     ...(typeof row.latestChapter === "number" ? { subtitle: `Chapter ${row.latestChapter}` } : {})
   });
 }
@@ -1811,7 +1824,7 @@ function parseApiManga(manga, mangaId) {
     id: mangaId,
     mangaInfo: App.createMangaInfo({
       titles,
-      image: coverUrl(manga.image),
+      ...coverFields(manga, true),
       desc: (manga.description ?? "").trim(),
       status: MH_STATUS_LABELS[status] ?? (status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown"),
       hentai: Boolean(manga.isPorn || manga.isSoftPorn || manga.isYaoi),
@@ -1874,7 +1887,8 @@ const MH_CHAPTER_KEY_REFRESH_MS = 30_000;
 const MH_LEGACY_API_DOMAIN = "https://api.mghcdn.com/graphql";
 const MH_CDN_DOMAIN = "https://imgx.mghcdn.com";
 const MH_HOST = "mangahub.io";
-const MH_COVER_CDN = "https://thumb.mghcdn.com";
+const MH_COVER_PREFIX = "https://thumb.mghcdn.com/";
+const MH_IMAGE_ACCEPT = "image/avif,image/webp,image/*,*/*;q=0.8";
 const MH_ACCESS_HEADER = "x-mhub-access";
 const MH_ACCESS_COOKIE = "mhub_access";
 const MH_SESSION_STATE = "search_session";
@@ -2102,7 +2116,7 @@ class Mangahub {
       interceptor: {
         interceptRequest: (request) => this.prepareMangaHubRequest(request),
         interceptResponse: async (response) => {
-          await this.rememberSearchSession(response);
+          if (!response.request?.url?.startsWith(MH_COVER_PREFIX)) await this.rememberSearchSession(response);
           return response;
         }
       }
@@ -2121,13 +2135,18 @@ class Mangahub {
     return LEGACY.getMangaShareUrl.call(this, mangaId);
   }
 
-  async requestHeaders(headers, native = false) {
-    const result = {
-      ...headers,
-      Referer: `${MH_DOMAIN}/`,
-      Origin: MH_DOMAIN,
-      "Accept-Language": "en-US,en;q=0.9"
-    };
+  async requestHeaders(headers, { native = false, cover = false } = {}) {
+    const result = { ...headers };
+    if (cover) {
+      for (const name of Object.keys(result)) {
+        if (/^(accept|origin|referer|user-agent|accept-language|cookie|x-mhub-access)$/i.test(name)) delete result[name];
+      }
+      result.Accept = MH_IMAGE_ACCEPT;
+    } else {
+      result.Origin = MH_DOMAIN;
+    }
+    result.Referer = `${MH_DOMAIN}/`;
+    result["Accept-Language"] = "en-US,en;q=0.9";
     try {
       const manager = native ? Application : this.requestManager;
       const agent = await manager.getDefaultUserAgent();
@@ -2138,7 +2157,9 @@ class Mangahub {
 
   async prepareMangaHubRequest(request) {
     if (request.url === MH_LEGACY_API_DOMAIN) request.url = MH_API_DOMAIN;
-    const headers = await this.requestHeaders(request.headers);
+    const cover = request.url.startsWith(MH_COVER_PREFIX);
+    const headers = await this.requestHeaders(request.headers, { cover });
+    if (cover) request.cookies = [];
     if (request.url === MH_DOMAIN || request.url.startsWith(`${MH_DOMAIN}/`)) {
       await this.loadSearchSession();
       const cookies = { ...this.searchSession };
@@ -2223,7 +2244,7 @@ class Mangahub {
     if (this.nativeRequests) {
       const [response, buffer] = await Application.scheduleRequest({
         url, method,
-        headers: await this.requestHeaders(headers, true),
+        headers: await this.requestHeaders(headers, { native: true }),
         cookies: { ...this.searchSession, [MH_ACCESS_COOKIE]: token },
         ...(query ? { body } : {})
       });

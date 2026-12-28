@@ -15,7 +15,8 @@ const MH_CHAPTER_KEY_REFRESH_MS = 30_000;
 const MH_LEGACY_API_DOMAIN = "https://api.mghcdn.com/graphql";
 const MH_CDN_DOMAIN = "https://imgx.mghcdn.com";
 const MH_HOST = "mangahub.io";
-const MH_COVER_CDN = "https://thumb.mghcdn.com";
+const MH_COVER_PREFIX = "https://thumb.mghcdn.com/";
+const MH_IMAGE_ACCEPT = "image/avif,image/webp,image/*,*/*;q=0.8";
 const MH_ACCESS_HEADER = "x-mhub-access";
 const MH_ACCESS_COOKIE = "mhub_access";
 const MH_SESSION_STATE = "search_session";
@@ -243,7 +244,7 @@ class Mangahub {
       interceptor: {
         interceptRequest: (request) => this.prepareMangaHubRequest(request),
         interceptResponse: async (response) => {
-          await this.rememberSearchSession(response);
+          if (!response.request?.url?.startsWith(MH_COVER_PREFIX)) await this.rememberSearchSession(response);
           return response;
         }
       }
@@ -262,13 +263,18 @@ class Mangahub {
     return LEGACY.getMangaShareUrl.call(this, mangaId);
   }
 
-  async requestHeaders(headers, native = false) {
-    const result = {
-      ...headers,
-      Referer: `${MH_DOMAIN}/`,
-      Origin: MH_DOMAIN,
-      "Accept-Language": "en-US,en;q=0.9"
-    };
+  async requestHeaders(headers, { native = false, cover = false } = {}) {
+    const result = { ...headers };
+    if (cover) {
+      for (const name of Object.keys(result)) {
+        if (/^(accept|origin|referer|user-agent|accept-language|cookie|x-mhub-access)$/i.test(name)) delete result[name];
+      }
+      result.Accept = MH_IMAGE_ACCEPT;
+    } else {
+      result.Origin = MH_DOMAIN;
+    }
+    result.Referer = `${MH_DOMAIN}/`;
+    result["Accept-Language"] = "en-US,en;q=0.9";
     try {
       const manager = native ? Application : this.requestManager;
       const agent = await manager.getDefaultUserAgent();
@@ -279,7 +285,9 @@ class Mangahub {
 
   async prepareMangaHubRequest(request) {
     if (request.url === MH_LEGACY_API_DOMAIN) request.url = MH_API_DOMAIN;
-    const headers = await this.requestHeaders(request.headers);
+    const cover = request.url.startsWith(MH_COVER_PREFIX);
+    const headers = await this.requestHeaders(request.headers, { cover });
+    if (cover) request.cookies = [];
     if (request.url === MH_DOMAIN || request.url.startsWith(`${MH_DOMAIN}/`)) {
       await this.loadSearchSession();
       const cookies = { ...this.searchSession };
@@ -364,7 +372,7 @@ class Mangahub {
     if (this.nativeRequests) {
       const [response, buffer] = await Application.scheduleRequest({
         url, method,
-        headers: await this.requestHeaders(headers, true),
+        headers: await this.requestHeaders(headers, { native: true }),
         cookies: { ...this.searchSession, [MH_ACCESS_COOKIE]: token },
         ...(query ? { body } : {})
       });

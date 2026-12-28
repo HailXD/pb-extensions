@@ -3,15 +3,28 @@
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub */
 
 function coverUrl(image) {
-  const path = (image ?? "").trim();
-  return path ? (/^https?:\/\//i.test(path) ? path : `${MH_COVER_CDN}/${path.replace(/^\/+/, "")}`) : `${MH_COVER_CDN}/no-cover.jpg`;
+  const path = typeof image === "string" ? image.trim() : "";
+  if (!path) return `${MH_COVER_PREFIX}no-cover.jpg`;
+  const cdnPath = path.replace(/^(?:https?:)?\/\/thumb\.mghcdn\.com\//i, MH_COVER_PREFIX);
+  return /^https?:\/\//i.test(cdnPath) ? cdnPath : MH_COVER_PREFIX + cdnPath.replace(/^\/+/, "");
+}
+
+function coverFields(manga, details = false) {
+  const image = coverUrl(manga.image);
+  const fields = { image };
+  if (details && manga.image) fields.covers = [image];
+  if (typeof Application !== "undefined") {
+    fields[details ? "thumbnailUrl" : "imageUrl"] = image;
+    fields.contentRating = manga.isPorn || manga.isSoftPorn ? "ADULT" : manga.isSafe ? "SAFE" : "MATURE";
+  }
+  return fields;
 }
 
 function listItem(row) {
   return App.createPartialSourceManga({
     mangaId: row.slug,
     title: row.title?.trim() || row.slug,
-    image: coverUrl(row.image),
+    ...coverFields(row),
     ...(typeof row.latestChapter === "number" ? { subtitle: `Chapter ${row.latestChapter}` } : {})
   });
 }
@@ -46,7 +59,7 @@ function parseApiManga(manga, mangaId) {
     id: mangaId,
     mangaInfo: App.createMangaInfo({
       titles,
-      image: coverUrl(manga.image),
+      ...coverFields(manga, true),
       desc: (manga.description ?? "").trim(),
       status: MH_STATUS_LABELS[status] ?? (status ? status.charAt(0).toUpperCase() + status.slice(1) : "Unknown"),
       hentai: Boolean(manga.isPorn || manga.isSoftPorn || manga.isYaoi),
