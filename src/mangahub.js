@@ -822,6 +822,7 @@ class Mangahub {
 const MangahubInfo = {
   ...UPSTREAM.MangahubInfo,
   version: SOURCE_INFO.version,
+  contentRating: SOURCE_INFO.contentRating,
   author: SOURCE_INFO.author,
   authorWebsite: SOURCE_INFO.website,
   description: SOURCE_INFO.desc,
