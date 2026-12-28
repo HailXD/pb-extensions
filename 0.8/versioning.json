@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-28T16:08:26.463Z",
+  "buildTime": "2026-12-28T01:47:07.684Z",
   "sources": [
     {
       "id": "Mangahub",
@@ -9,19 +9,6 @@
       "website": "https://github.com/HailXD/pb-extensions",
       "contentRating": "ADULT",
       "version": "3.1.57",
-      "icon": "icon.png",
-      "tags": [],
-      "websiteBaseURL": "https://mangahub.io",
-      "intents": 53
-    },
-    {
-      "id": "Mangahub9",
-      "name": "Mangahub 0.9",
-      "author": "HailXD, kittycatgit",
-      "desc": "Paperback 0.9 build. Installs separately from Mangahub. For the native 0.9 repo visit https://hailxd.github.io/pb-extensions/0.9/",
-      "website": "https://github.com/HailXD/pb-extensions",
-      "contentRating": "ADULT",
-      "version": "7.0.6",
       "icon": "icon.png",
       "tags": [],
       "websiteBaseURL": "https://mangahub.io",
