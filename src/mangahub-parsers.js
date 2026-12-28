@@ -77,12 +77,10 @@ function parseApiChapters(rows) {
 function parseApiPages(payload, keys) {
   const raw = typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX) ? decryptEncV1(payload, keys) : payload;
   const pages = parseJson(raw);
-  if (!pages || !Array.isArray(pages.i) || !pages.i.length ||
-      pages.i.some((name) => typeof name !== "string" || !name.length)) {
-    throw new Error("MangaHub returned an invalid chapter page list");
-  }
+  const images = Array.isArray(pages?.i) ? pages.i.filter((name) => typeof name === "string" && name.length) : [];
+  if (!images.length) throw new Error("MangaHub returned no readable chapter pages");
   const prefix = typeof pages.p === "string" ? pages.p : "";
-  return pages.i.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
+  return images.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
 }
 
 function parseReaderPages(html) {

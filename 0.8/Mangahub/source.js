@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.52","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Mangahub for Paperback 0.8\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"MATURE","version":"3.1.53","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1842,12 +1842,10 @@ function parseApiChapters(rows) {
 function parseApiPages(payload, keys) {
   const raw = typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX) ? decryptEncV1(payload, keys) : payload;
   const pages = parseJson(raw);
-  if (!pages || !Array.isArray(pages.i) || !pages.i.length ||
-      pages.i.some((name) => typeof name !== "string" || !name.length)) {
-    throw new Error("MangaHub returned an invalid chapter page list");
-  }
+  const images = Array.isArray(pages?.i) ? pages.i.filter((name) => typeof name === "string" && name.length) : [];
+  if (!images.length) throw new Error("MangaHub returned no readable chapter pages");
   const prefix = typeof pages.p === "string" ? pages.p : "";
-  return pages.i.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
+  return images.map((name) => `${MH_CDN_DOMAIN}/${`${prefix}${name}`.replace(/^\/+/, "")}`);
 }
 
 function parseReaderPages(html) {
@@ -1865,16 +1863,19 @@ function parseReaderPages(html) {
 /* API, chapter crypto and parsing adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub */
 
 const UPSTREAM = ROOT.Sources;
+const LEGACY = UPSTREAM.Mangahub.prototype;
 const MH_DOMAIN = "https://mangahub.io";
 const MH_API_DOMAIN = `${MH_DOMAIN}/graphql`;
 const MH_CHAPTER_CRYPTO_URL = `${MH_DOMAIN}/api/chapter-crypto`;
 const MH_ENCRYPTED_PAGES_PREFIX = "enc:v1:";
+const MH_CHAPTER_RETRIES = 2;
 const MH_CHAPTER_KEY_TTL_MS = 300_000;
 const MH_CHAPTER_KEY_REFRESH_MS = 30_000;
 const MH_LEGACY_API_DOMAIN = "https://api.mghcdn.com/graphql";
 const MH_CDN_DOMAIN = "https://imgx.mghcdn.com";
 const MH_HOST = "mangahub.io";
 const MH_COVER_CDN = "https://thumb.mghcdn.com";
+const MH_ACCESS_HEADER = "x-mhub-access";
 const MH_ACCESS_COOKIE = "mhub_access";
 const MH_SESSION_STATE = "search_session";
 const MH_SEARCH_SOURCE = "m01";
@@ -2083,9 +2084,11 @@ function parseResponse(response, label) {
   return result;
 }
 
-class Mangahub extends UPSTREAM.Mangahub {
+class Mangahub {
   constructor() {
-    super();
+    this.stateManager = App.createSourceStateManager();
+    this.nativeRequests = typeof Application !== "undefined" && typeof Application?.scheduleRequest === "function" &&
+      typeof Application.arrayBufferToUTF8String === "function" && typeof Application.getDefaultUserAgent === "function";
     this.pendingRequests = new Map();
     this.chapterPagesCache = new Map();
     this.mangaSlugs = new Map();
@@ -2108,71 +2111,99 @@ class Mangahub extends UPSTREAM.Mangahub {
       requestsPerSecond: CDN_REQUESTS_PER_SECOND,
       requestTimeout: CDN_PROBE_TIMEOUT_MS,
       interceptor: {
-        interceptRequest: async (request) => {
-          request.headers = {
-            ...request.headers ?? {},
-            Referer: `${MH_DOMAIN}/`,
-            Origin: MH_DOMAIN,
-            "User-Agent": await this.requestManager.getDefaultUserAgent()
-          };
-          return request;
-        },
+        interceptRequest: (request) => this.prepareMangaHubRequest(request),
         interceptResponse: async (response) => response
       }
     });
   }
 
-  async prepareMangaHubRequest(request) {
-    if (request.url === MH_LEGACY_API_DOMAIN) request.url = MH_API_DOMAIN;
-    await this.loadSearchSession();
-    request.headers = {
-      ...request.headers ?? {},
+  getMangaShareUrl(mangaId) {
+    return LEGACY.getMangaShareUrl.call(this, mangaId);
+  }
+
+  async requestHeaders(headers, native = false) {
+    const result = {
+      ...headers,
       Referer: `${MH_DOMAIN}/`,
       Origin: MH_DOMAIN,
-      "Accept-Language": "en-US,en;q=0.9",
-      "User-Agent": await this.requestManager.getDefaultUserAgent()
+      "Accept-Language": "en-US,en;q=0.9"
     };
+    try {
+      const manager = native ? Application : this.requestManager;
+      const agent = await manager.getDefaultUserAgent();
+      if (typeof agent === "string" && agent) result["User-Agent"] = agent;
+    } catch {}
+    return result;
+  }
+
+  async prepareMangaHubRequest(request) {
+    if (request.url === MH_LEGACY_API_DOMAIN) request.url = MH_API_DOMAIN;
+    const headers = await this.requestHeaders(request.headers);
     if (request.url === MH_DOMAIN || request.url.startsWith(`${MH_DOMAIN}/`)) {
-      const carried = Object.entries(this.searchSession).filter(([name]) =>
-        name !== MH_ACCESS_COOKIE || !(request.cookies ?? []).some((cookie) => cookie.name === MH_ACCESS_COOKIE)
+      await this.loadSearchSession();
+      const cookies = { ...this.searchSession };
+      for (const cookie of request.cookies ?? []) {
+        if (cookie.name && typeof cookie.value === "string") cookies[cookie.name] = cookie.value;
+      }
+      if (request.url === MH_API_DOMAIN || request.url === MH_CHAPTER_CRYPTO_URL) {
+        const token = headers[MH_ACCESS_HEADER] || await this.accessToken();
+        headers[MH_ACCESS_HEADER] = token;
+        cookies[MH_ACCESS_COOKIE] = token;
+      }
+      request.cookies = Object.entries(cookies).map(([name, value]) =>
+        App.createCookie({ name, value, domain: MH_HOST, path: "/" })
       );
-      request.cookies = [
-        ...request.cookies ?? [],
-        ...carried.map(([name, value]) => App.createCookie({ name, value, domain: MH_HOST, path: "/" }))
-      ];
     }
+    request.headers = headers;
     return request;
   }
 
   async loadSearchSession() {
     if (this.searchSessionLoaded) return;
-    const stored = await this.stateManager.retrieve(MH_SESSION_STATE);
+    let stored;
+    try {
+      stored = await this.stateManager.retrieve(MH_SESSION_STATE);
+    } catch {}
     if (stored && typeof stored === "object" && !Array.isArray(stored)) {
-      this.searchSession = { ...this.searchSession, ...stored };
+      for (const [name, value] of Object.entries(stored)) {
+        if (name && typeof value === "string" && value) this.searchSession[name] = value;
+      }
     }
     this.searchSessionLoaded = true;
   }
 
-  async rememberSearchSession(response) {
+  async rememberSearchSession(response, cookies = []) {
     const headers = response.headers ?? {};
     const key = Object.keys(headers).find((name) => name.toLowerCase() === "set-cookie");
     const raw = key ? headers[key] : undefined;
     const lines = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? raw.split(/,(?=\s*[^;,=\s]+=)/) : [];
-    let changed = false;
+    const updates = new Map();
     for (const line of lines) {
       const pair = /^\s*([^=;\s]+)=([^;]*)/.exec(line);
       const name = pair?.[1];
       const value = (pair?.[2] ?? "").trim();
-      if (!name) continue;
+      if (name) updates.set(name, value);
+    }
+    for (const { name, value } of cookies) {
+      if (name && typeof value === "string") updates.set(name, value);
+    }
+    let changed = false;
+    for (const [name, value] of updates) {
       if (value && this.searchSession[name] !== value) {
+        if (name === MH_ACCESS_COOKIE && this.chapterKeys?.token !== value) this.chapterKeys = null;
         this.searchSession[name] = value;
         changed = true;
       } else if (!value && name in this.searchSession) {
+        if (name === MH_ACCESS_COOKIE) this.chapterKeys = null;
         delete this.searchSession[name];
         changed = true;
       }
     }
-    if (changed) await this.stateManager.store(MH_SESSION_STATE, { ...this.searchSession });
+    if (changed) {
+      try {
+        await this.stateManager.store(MH_SESSION_STATE, { ...this.searchSession });
+      } catch {}
+    }
   }
 
   async accessToken() {
@@ -2183,15 +2214,30 @@ class Mangahub extends UPSTREAM.Mangahub {
     return this.searchSession[MH_ACCESS_COOKIE] || this.searchOwnToken;
   }
 
-  async requestSearchAPI(query, label, token) {
-    token ??= await this.accessToken();
-    const response = await this.requestManager.schedule(App.createRequest({
-      url: MH_API_DOMAIN,
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json", "x-mhub-access": token, Origin: MH_DOMAIN },
-      cookies: [App.createCookie({ name: MH_ACCESS_COOKIE, value: token, domain: MH_HOST, path: "/" })],
-      data: JSON.stringify({ query })
+  async sendAPIRequest(url, token, query) {
+    if (typeof token !== "string" || !token) throw new Error("Missing MangaHub session token");
+    const headers = { Accept: "application/json", [MH_ACCESS_HEADER]: token };
+    const method = query ? "POST" : "GET";
+    const body = query ? JSON.stringify({ query }) : undefined;
+    if (query) headers["Content-Type"] = "application/json";
+    if (this.nativeRequests) {
+      const [response, buffer] = await Application.scheduleRequest({
+        url, method,
+        headers: await this.requestHeaders(headers, true),
+        cookies: { ...this.searchSession, [MH_ACCESS_COOKIE]: token },
+        ...(query ? { body } : {})
+      });
+      await this.rememberSearchSession(response, response.cookies ?? []);
+      return { status: response.status, data: Application.arrayBufferToUTF8String(buffer) };
+    }
+    return this.requestManager.schedule(App.createRequest({
+      url, method, headers,
+      ...(query ? { data: body } : {})
     }), 1);
+  }
+
+  async requestSearchAPI(query, label, token) {
+    const response = await this.sendAPIRequest(MH_API_DOMAIN, token ?? await this.accessToken(), query);
     const payload = parseJson(response.data);
     if (Array.isArray(payload?.errors) && payload.errors.length) {
       const message = payload.errors.map((error) => error?.message ?? "unknown").join("; ");
@@ -2205,16 +2251,8 @@ class Mangahub extends UPSTREAM.Mangahub {
   }
 
   async chapterSession(token) {
-    if (this.chapterKeys?.token === token && this.chapterKeys.expiresAt > Date.now() + MH_CHAPTER_KEY_REFRESH_MS) {
-      return this.chapterKeys;
-    }
     return this.shareRequest(JSON.stringify(["chapter-keys", token]), async () => {
-      const response = await this.requestManager.schedule(App.createRequest({
-        url: MH_CHAPTER_CRYPTO_URL,
-        method: "GET",
-        headers: { Accept: "application/json", "x-mhub-access": token },
-        cookies: [App.createCookie({ name: MH_ACCESS_COOKIE, value: token, domain: MH_HOST, path: "/" })]
-      }), 1);
+      const response = await this.sendAPIRequest(MH_CHAPTER_CRYPTO_URL, token);
       const payload = parseJson(response.data);
       if (response.status >= 400 || !payload || typeof payload !== "object") {
         throw new Error(`MangaHub did not issue a chapter key (HTTP ${response.status})`);
@@ -2232,35 +2270,31 @@ class Mangahub extends UPSTREAM.Mangahub {
   }
 
   async apiChapterPages(mangaId, number) {
+    const query = `{chapter(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)},number:${number}){id,mangaID,number,title,slug,date,pages,s}}`;
+    let session = this.chapterKeys && this.chapterKeys.expiresAt > Date.now() + MH_CHAPTER_KEY_REFRESH_MS
+      ? this.chapterKeys : null;
     for (let attempt = 0; ; attempt++) {
-      const token = await this.accessToken();
-      const session = attempt > 0 ? await this.chapterSession(token) : null;
+      const token = session?.token ?? await this.accessToken();
+      let result;
       try {
-        const result = await this.requestSearchAPI(
-          `{chapter(x:${MH_SEARCH_SOURCE},slug:${JSON.stringify(mangaId)},number:${number}){id,mangaID,number,title,slug,date,pages,s}}`,
-          "Chapter pages unavailable",
-          token
-        );
-        const payload = result.data.chapter?.pages;
-        const keys = typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX)
-          ? (session ?? await this.chapterSession(token)).keys
-          : undefined;
-        return parseApiPages(payload, keys);
+        result = await this.requestSearchAPI(query, "Chapter pages unavailable", token);
       } catch (error) {
         this.chapterKeys = null;
-        if (attempt > 0 || !/chapter encryption/i.test(String(error?.message ?? error))) throw error;
+        if (attempt >= MH_CHAPTER_RETRIES || !/chapter encryption/i.test(String(error?.message ?? error))) throw error;
+        session = await this.chapterSession(await this.accessToken());
+        continue;
       }
+      const chapter = result.data.chapter;
+      if (!chapter) throw new Error(`Chapter ${number} is no longer listed for ${mangaId}`);
+      const payload = chapter.pages;
+      if (typeof payload === "string" && payload.startsWith(MH_ENCRYPTED_PAGES_PREFIX) &&
+          !session?.keys[payload.split(":")[2]] && attempt < MH_CHAPTER_RETRIES) {
+        this.chapterKeys = null;
+        session = await this.chapterSession(await this.accessToken());
+        continue;
+      }
+      return parseApiPages(payload, session?.keys ?? {});
     }
-  }
-
-  async requestAPI(query, label) {
-    const request = App.createRequest({
-      url: MH_API_DOMAIN,
-      method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
-      data: { query }
-    });
-    return parseResponse(await this.requestManager.schedule(request, 1), label);
   }
 
   getSearchTags() {
@@ -2370,7 +2404,7 @@ class Mangahub extends UPSTREAM.Mangahub {
     return App.createRequest({
       url: MH_DOMAIN,
       method: "GET",
-      headers: { Referer: `${MH_DOMAIN}/`, "User-Agent": await this.requestManager.getDefaultUserAgent() }
+      headers: await this.requestHeaders({})
     });
   }
 
@@ -2419,7 +2453,7 @@ class Mangahub extends UPSTREAM.Mangahub {
       } catch {
         fallback ??= (async () => {
           const collected = new Map();
-          await super.getHomePageSections((entry) => collected.set(entry.id, entry.items ?? []));
+          await LEGACY.getHomePageSections.call(this, (entry) => collected.set(entry.id, entry.items ?? []));
           return collected;
         })();
         items = (await fallback).get(section.id);
@@ -2438,7 +2472,7 @@ class Mangahub extends UPSTREAM.Mangahub {
         metadata: items.length ? { offset: offset + items.length } : undefined
       });
     } catch {
-      return super.getViewMoreItems(homepageSectionId, metadata);
+      return LEGACY.getViewMoreItems.call(this, homepageSectionId, metadata);
     }
   }
 
@@ -2452,7 +2486,7 @@ class Mangahub extends UPSTREAM.Mangahub {
         if (!result.data.manga) throw new Error(`No title found for ${mangaId}`);
         return parseApiManga(result.data.manga, mangaId);
       } catch {
-        return super.getMangaDetails(mangaId);
+        return LEGACY.getMangaDetails.call(this, mangaId);
       }
     });
   }
@@ -2467,17 +2501,24 @@ class Mangahub extends UPSTREAM.Mangahub {
       if (!Array.isArray(manga?.chapters) || !manga.chapters.length) throw new Error(`No chapters found for ${mangaId}`);
       if (manga.mainSlug) {
         this.mangaSlugs.set(mangaId, manga.mainSlug);
-        await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
+        try {
+          await this.stateManager.store(`slug_${mangaId}`, manga.mainSlug);
+        } catch {}
       }
       return parseApiChapters(manga.chapters);
     });
   }
 
   async getMainSlug(mangaId) {
-    const cached = this.mangaSlugs.get(mangaId) || await this.stateManager.retrieve(`slug_${mangaId}`);
+    let cached = this.mangaSlugs.get(mangaId);
+    if (!cached) {
+      try {
+        cached = await this.stateManager.retrieve(`slug_${mangaId}`);
+      } catch {}
+    }
     if (typeof cached === "string" && cached) return cached;
     try {
-      const result = await this.requestAPI(
+      const result = await this.requestSearchAPI(
         `query { manga(x: m01, slug: ${JSON.stringify(mangaId)}) { mainSlug } }`,
         "Manga mainSlug unavailable"
       );
@@ -2535,7 +2576,7 @@ class Mangahub extends UPSTREAM.Mangahub {
         try {
           pages = await this.fallbackChapterPages(mangaId, number);
         } catch (fallbackError) {
-          throw new Error(`MangaHub API: ${apiError?.message ?? apiError}; ${fallbackError?.message ?? fallbackError}`);
+          throw new Error(`MangaHub API (${this.nativeRequests ? "0.9" : "0.8"}): ${apiError?.message ?? apiError}; ${fallbackError?.message ?? fallbackError}`);
         }
       }
       this.chapterPagesCache.set(cacheKey, { pages, expiresAt: Date.now() + CHAPTER_PAGES_CACHE_TTL_MS });
