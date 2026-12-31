@@ -17,3 +17,32 @@ async getChapters(sourceManga) {
   return le(chapters, { ...sourceManga, mangaInfo });
 }
 async getChapterDetails(e){let t=e.sourceManga.mangaId,n=Number(e.chapterId),{data:r,keys:i}=await this.api.queryChapter(`{chapter(x:m01,slug:${q(t)},number:${n}){id,mangaID,number,title,slug,date,pages,s}}`);if(!r.chapter)throw Error(`Chapter ${e.chapterId} is no longer listed for ${t}`);let a=r.chapter.pages,o=ue({...r.chapter,pages:a?.startsWith(`enc:`)?ee(a,i):a});if(o.length===0)throw Error(`Unable to read any pages for chapter ${e.chapterId}`);return{id:e.chapterId,mangaId:t,pages:o}}async genreTags(){let e=Application.getState(B);if(e?.genres&&e.genres.length>0&&typeof e.at==`number`&&Date.now()-e.at<864e5)return e.genres;try{let e=((await this.api.query(`{genres{id,slug,title}}`)).genres??[]).filter(e=>e?.slug&&e?.title).map(e=>({id:e.slug,title:e.title})).sort((e,t)=>e.title.localeCompare(t.title));if(e.length>0)return Application.setState({at:Date.now(),genres:e},B),e}catch{}return e?.genres&&e.genres.length>0?e.genres:W}async getSortingOptions(){return z}async getAdvancedSearchForm(e){return new te(e.metadata,await this.genreTags())}searchArgs(e,t,n,r,i){let a=n.genres&&n.genres.length>0?n.genres.join(`,`):`all`;return[`x:m01`,`q:${q(e)}`,`genre:${q(a)}`,`mod:${t}`,...n.hideNSFW?[`hideNSFW:true`]:[],...n.hideYaoi?[`hideYaoi:true`]:[],...n.hideLicensed?[`hideLicensed:true`]:[],`limit:${i}`,`offset:${r}`,`count:true`].join(`,`)}async getSearchResults(e,t,n){let r=t;if(r?.completed)return{items:[]};let i=r??e.metadata??{},a=r?.offset??0,o=r?.sort??n?.id??`POPULAR`,s=await this.api.query(`{search(${this.searchArgs((e.title??``).trim(),o,i,a,30)}){rows{${$}},count}}`),c=s.search?.rows??[],l=s.search?.count??0,u=a+c.length;return{items:c.map(e=>this.searchItem(e)),metadata:c.length>0&&u<l?{offset:u,sort:o,...i.genres&&i.genres.length>0?{genres:i.genres}:{},...i.hideNSFW?{hideNSFW:!0}:{},...i.hideYaoi?{hideYaoi:!0}:{},...i.hideLicensed?{hideLicensed:!0}:{}}:{completed:!0}}}searchItem(e){return{mangaId:e.slug,title:e.title?.trim()||e.slug,imageUrl:Z(e.image),contentRating:Q(e),...typeof e.latestChapter==`number`?{subtitle:`Chapter ${e.latestChapter}`}:{}}}async getDiscoverSections(){return[{id:`popular-updates`,title:`Popular Updates`,type:N.featured},{id:`latest-updates`,title:`Latest Updates`,type:N.chapterUpdates},...H.map(e=>({id:e.id,title:e.title,type:N.simpleCarousel})),{id:`genres`,title:`Genres`,type:N.genres}]}async getDiscoverSectionItems(e,t){let n=t;if(n?.completed)return{items:[]};if(e.id===`genres`)return{items:(await this.genreTags()).map(e=>({type:`genresCarouselItem`,name:e.title,searchQuery:{title:``,metadata:{genres:[e.id]}}})),metadata:{completed:!0}};if(e.id===`popular-updates`)return{items:((await this.api.query(`{latestPopular(x:m01){id,title,slug,image,latestChapter,isSafe,isLicensed}}`)).latestPopular??[]).map(e=>({type:`featuredCarouselItem`,mangaId:e.slug,imageUrl:Z(e.image),title:e.title?.trim()||e.slug,contentRating:Q(e),...typeof e.latestChapter==`number`?{supertitle:`Chapter ${e.latestChapter}`}:{}})),metadata:{completed:!0}};let r=n?.offset??0;if(e.id===`latest-updates`)return await this.latestUpdates(r);let i=H.find(t=>t.id===e.id);if(!i)return{items:[]};let a=await this.api.query(`{search(x:m01,q:"",genre:"all",mod:${i.mod},limit:30,offset:${r},count:true){rows{${$}},count}}`),o=a.search?.rows??[],s=a.search?.count??0,c=r+o.length;return{items:o.map(e=>({type:`simpleCarouselItem`,mangaId:e.slug,imageUrl:Z(e.image),title:e.title?.trim()||e.slug,contentRating:Q(e),...typeof e.latestChapter==`number`?{subtitle:`Chapter ${e.latestChapter}`}:{}})),metadata:o.length>0&&c<s?{offset:c}:{completed:!0}}}async latestUpdates(e){let t=(await this.api.query(`{latest(x:m01,limit:30,offset:${e}){id,title,slug,image,latestChapter,isSafe,isLicensed,updatedDate,chapters{id,number,title,date}}}`)).latest??[],n=[];for(let e of t){let t=[...e.chapters??[]].sort((e,t)=>t.number-e.number)[0],r=t?.number??e.latestChapter;if(typeof r!=`number`)continue;let i=t?.date?new Date(t.date):void 0;n.push({type:`chapterUpdatesCarouselItem`,mangaId:e.slug,chapterId:String(r),imageUrl:Z(e.image),title:e.title?.trim()||e.slug,subtitle:`Chapter ${r}`,contentRating:Q(e),...i&&!Number.isNaN(i.getTime())?{publishDate:i}:{}})}return{items:n,metadata:n.length>0?{offset:e+t.length}:{completed:!0}}}async cloudflareBypassCompleted(e,t){for(let e of t)e.expires&&e.expires.getTime()<=Date.now()||(this.cookieStorage.setCookie(e),this.interceptor.setCookie(e.name,e.value))}},e})({});
+
+{
+  // CONSTANTS
+  const MH_ERROR_HELP = "Ping @hailxd on Discord";
+  const MANGAHUB = source.Mangahub;
+
+  function addErrorHelp(target, method) {
+    const original = target[method];
+    target[method] = async function (...args) {
+      try {
+        return await original.apply(this, args);
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(error?.message ?? String(error));
+        if (!failure.message.includes(MH_ERROR_HELP)) {
+          failure.message = `${MH_ERROR_HELP}\n${failure.message}`;
+        }
+        throw failure;
+      }
+    };
+  }
+
+  for (const method of [
+    "initialise", "getMangaDetails", "getChapters", "getChapterDetails", "getSearchResults",
+    "getAdvancedSearchForm", "getSortingOptions", "getDiscoverSections", "getDiscoverSectionItems",
+    "cloudflareBypassCompleted"
+  ]) addErrorHelp(MANGAHUB, method);
+  addErrorHelp(MANGAHUB.interceptor, "interceptRequest");
+  addErrorHelp(MANGAHUB.interceptor, "interceptResponse");
+}

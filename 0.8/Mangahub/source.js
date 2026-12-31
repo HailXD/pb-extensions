@@ -1532,7 +1532,7 @@ this.Sources = _Sources; if (typeof exports === 'object' && typeof module !== 'u
 
 
 ((ROOT) => {
-const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Get Mangahub 0.9 at https://hailxd.github.io/pb-extensions/0.9/\nPing @hailx in Inkdex discord or DM if got issues","website":"https://github.com/HailXD/pb-extensions","contentRating":"ADULT","version":"3.1.57","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
+const SOURCE_INFO = {"id":"Mangahub","name":"Mangahub","author":"HailXD, Netsky","desc":"Get MangaHub for Paperback 0.9 at https://bit.ly/hailpb09\nFor help, ping @hailxd on Discord","website":"https://github.com/HailXD/pb-extensions","contentRating":"ADULT","version":"3.1.58","icon":"icon.png","tags":[],"websiteBaseURL":"https://mangahub.io","intents":53};
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright © 2026 kittycatgit */
 /* Adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub/crypto.ts */
@@ -1897,6 +1897,8 @@ function parseReaderPages(html) {
 /* Search and session handling adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/050303d9a3161c51dc5853ef3b8573fa63c28c3e/src/MangaHub */
 /* API, chapter crypto and parsing adapted from https://github.com/kittycatgit/kitty-extensions-0.8/tree/94f794a5399b55c77fa80965395ef0142acd8350/src/MangaHub */
 
+// CONSTANTS
+const MH_ERROR_HELP = "Try installing MangaHub for Paperback 0.9 at https://bit.ly/hailpb09 or ping @hailxd on Discord";
 const UPSTREAM = ROOT.Sources;
 const LEGACY = UPSTREAM.Mangahub.prototype;
 const MH_DOMAIN = "https://mangahub.io";
@@ -2730,6 +2732,24 @@ class Mangahub {
       queueNextPage();
     }
   }
+}
+
+for (const method of [
+  "getMangaDetails", "getChapters", "getChapterDetails", "getSearchResults",
+  "getSearchTags", "getHomePageSections", "getViewMoreItems", "getCloudflareBypassRequestAsync"
+]) {
+  const original = Mangahub.prototype[method];
+  Mangahub.prototype[method] = async function (...args) {
+    try {
+      return await original.apply(this, args);
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(error?.message ?? String(error));
+      if (!failure.message.includes(MH_ERROR_HELP)) {
+        failure.message = `${MH_ERROR_HELP}\n${failure.message}`;
+      }
+      throw failure;
+    }
+  };
 }
 
 const MangahubInfo = {

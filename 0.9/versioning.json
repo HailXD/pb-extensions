@@ -1,5 +1,5 @@
 {
-  "buildTime": "2026-12-28T02:03:44.562Z",
+  "buildTime": "2026-12-31T00:41:29.566Z",
   "builtWith": {
     "toolchain": "1.0.0-alpha.92",
     "types": "1.0.0-alpha.92"
@@ -11,8 +11,8 @@
   "sources": [
     {
       "name": "Mangahub",
-      "description": "Ping @hailx in Inkdex discord or DM if got issues",
-      "version": "7.0.6",
+      "description": "For help, ping @hailxd on Discord",
+      "version": "7.0.7",
       "icon": "icon.svg",
       "language": "en",
       "contentRating": "ADULT",

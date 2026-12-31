@@ -1,14 +1,14 @@
 {
-  "buildTime": "2026-12-28T01:47:07.684Z",
+  "buildTime": "2026-12-31T00:41:29.566Z",
   "sources": [
     {
       "id": "Mangahub",
       "name": "Mangahub",
       "author": "HailXD, Netsky",
-      "desc": "Get Mangahub 0.9 at https://hailxd.github.io/pb-extensions/0.9/\nPing @hailx in Inkdex discord or DM if got issues",
+      "desc": "Get MangaHub for Paperback 0.9 at https://bit.ly/hailpb09\nFor help, ping @hailxd on Discord",
       "website": "https://github.com/HailXD/pb-extensions",
       "contentRating": "ADULT",
-      "version": "3.1.57",
+      "version": "3.1.58",
       "icon": "icon.png",
       "tags": [],
       "websiteBaseURL": "https://mangahub.io",
